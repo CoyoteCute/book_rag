@@ -1,0 +1,834 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Finance RAG — Trading Library</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/marked/9.1.6/marked.min.js"></script>
+  <style>
+    /* ── Reset & base ─────────────────────────────────────── */
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { height: 100%; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; }
+
+    /* ── Colour tokens ────────────────────────────────────── */
+    :root {
+      --bg0:   #0d0f18;   /* deepest background */
+      --bg1:   #12151f;   /* sidebar */
+      --bg2:   #171a27;   /* cards, messages */
+      --bg3:   #1e2235;   /* inputs, hover */
+      --bdr:   #252b40;   /* borders */
+      --acc:   #4f80ff;   /* accent blue */
+      --grn:   #22c55e;   /* assistant green */
+      --txt:   #dde3f0;   /* primary text */
+      --muted: #64748b;   /* secondary text */
+      --err:   #ef4444;
+      --warn:  #f59e0b;
+    }
+
+    body { background: var(--bg0); color: var(--txt); display: flex; height: 100vh; overflow: hidden; }
+
+    /* ── Scrollbar ────────────────────────────────────────── */
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: var(--bdr); border-radius: 4px; }
+
+    /* ══════════════════════════════════════════════════════
+       SIDEBAR
+    ══════════════════════════════════════════════════════ */
+    #sidebar {
+      width: 270px; min-width: 270px;
+      background: var(--bg1);
+      border-right: 1px solid var(--bdr);
+      display: flex; flex-direction: column;
+    }
+
+    .sidebar-header {
+      padding: 18px 16px 14px;
+      border-bottom: 1px solid var(--bdr);
+    }
+    .sidebar-header h1 {
+      font-size: 1rem; font-weight: 700; color: var(--txt);
+      display: flex; align-items: center; gap: 8px;
+    }
+    .sidebar-header h1 .icon { color: var(--acc); font-size: 1.1rem; }
+    .sidebar-header p { font-size: 0.72rem; color: var(--muted); margin-top: 3px; }
+
+    .sidebar-section { padding: 12px 14px; border-bottom: 1px solid var(--bdr); }
+    .sidebar-section label { font-size: 0.68rem; font-weight: 600; color: var(--muted);
+                              text-transform: uppercase; letter-spacing: .05em; display: block; margin-bottom: 6px; }
+
+    select, input[type="text"] {
+      width: 100%; background: var(--bg3); border: 1px solid var(--bdr);
+      color: var(--txt); border-radius: 6px; font-size: 0.82rem;
+      padding: 6px 10px; outline: none; transition: border-color .2s;
+    }
+    select:focus, input:focus { border-color: var(--acc); }
+
+    #bookList { flex: 1; overflow-y: auto; padding: 10px 10px 0; }
+    .book-row {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 7px 8px; border-radius: 6px; cursor: default;
+      transition: background .15s; margin-bottom: 3px;
+    }
+    .book-row:hover { background: var(--bg3); }
+    .book-row .book-info { flex: 1; min-width: 0; }
+    .book-row .book-name { font-size: 0.8rem; font-weight: 500; color: var(--txt);
+                            white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .book-row .book-meta { font-size: 0.7rem; color: var(--muted); }
+    .del-btn { background: none; border: none; color: var(--muted); cursor: pointer;
+               padding: 2px 4px; border-radius: 4px; font-size: 0.75rem; flex-shrink: 0; }
+    .del-btn:hover { color: var(--err); background: rgba(239,68,68,.12); }
+
+    .empty-library { font-size: 0.78rem; color: var(--muted); padding: 8px 4px; }
+
+    /* ── Chat history ─────────────────────────────────────── */
+    .history-row {
+      display: flex; align-items: flex-start; justify-content: space-between;
+      padding: 7px 8px; border-radius: 6px; cursor: pointer;
+      transition: background .15s; margin-bottom: 3px; gap: 6px;
+    }
+    .history-row:hover { background: var(--bg3); }
+    .history-row.active { background: rgba(79,128,255,.12); border: 1px solid rgba(79,128,255,.25); }
+    .history-title { font-size: 0.78rem; color: var(--txt); line-height: 1.35;
+                     white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .history-meta  { font-size: 0.68rem; color: var(--muted); margin-top: 2px; }
+    .history-info  { flex: 1; min-width: 0; }
+
+    .sidebar-footer { padding: 12px 14px; border-top: 1px solid var(--bdr); }
+    .add-btn {
+      width: 100%; padding: 8px; border-radius: 7px; border: 1px dashed var(--acc);
+      background: rgba(79,128,255,.08); color: var(--acc);
+      font-size: 0.82rem; font-weight: 500; cursor: pointer;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+      transition: background .2s;
+    }
+    .add-btn:hover { background: rgba(79,128,255,.18); }
+
+    /* ══════════════════════════════════════════════════════
+       MAIN CHAT
+    ══════════════════════════════════════════════════════ */
+    #main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+
+    #chatHeader {
+      padding: 14px 24px;
+      background: var(--bg1); border-bottom: 1px solid var(--bdr);
+      display: flex; align-items: center; justify-content: space-between;
+    }
+    #chatHeader .title { font-size: 0.95rem; font-weight: 600; }
+    #chatHeader .sub   { font-size: 0.72rem; color: var(--muted); margin-top: 2px; }
+
+    .icon-btn {
+      background: var(--bg3); border: 1px solid var(--bdr); color: var(--muted);
+      border-radius: 6px; padding: 5px 10px; font-size: 0.75rem; cursor: pointer;
+      transition: color .2s, border-color .2s;
+    }
+    .icon-btn:hover { color: var(--txt); border-color: var(--acc); }
+
+    #messages {
+      flex: 1; overflow-y: auto; padding: 20px 24px;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+
+    /* ── Message bubbles ──────────────────────────────────── */
+    .msg {
+      border-radius: 10px; padding: 14px 16px;
+      border-left: 3px solid transparent; line-height: 1.65;
+    }
+    .msg.user      { background: #182236; border-color: var(--acc); }
+    .msg.assistant { background: var(--bg2); border-color: var(--grn); }
+
+    .msg-header {
+      display: flex; align-items: center; gap: 8px; margin-bottom: 8px;
+    }
+    .avatar {
+      width: 22px; height: 22px; border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 0.65rem; font-weight: 700; flex-shrink: 0;
+    }
+    .avatar.user { background: var(--acc); }
+    .avatar.ai   { background: var(--grn); }
+    .role-label  { font-size: 0.72rem; font-weight: 600; }
+    .role-label.user { color: #93bbff; }
+    .role-label.ai   { color: var(--grn); }
+
+    /* ── Markdown output ──────────────────────────────────── */
+    .msg-body { font-size: 0.88rem; }
+    .msg-body h1, .msg-body h2, .msg-body h3 {
+      color: #93bbff; margin: .8em 0 .3em; font-weight: 600;
+    }
+    .msg-body h1 { font-size: 1.05rem; }
+    .msg-body h2 { font-size: .95rem; }
+    .msg-body h3 { font-size: .88rem; }
+    .msg-body p  { margin-bottom: .6em; }
+    .msg-body ul, .msg-body ol { padding-left: 1.4em; margin-bottom: .6em; }
+    .msg-body li { margin-bottom: .25em; }
+    .msg-body ul { list-style: disc; }
+    .msg-body ol { list-style: decimal; }
+    .msg-body strong { color: #e2e8f0; }
+    .msg-body em     { color: #a5b4fc; }
+    .msg-body code   { background: #1b1f35; padding: .1em .35em; border-radius: 4px;
+                       font-size: .85em; color: #c4b5fd; }
+    .msg-body pre    { background: #0d0f18; border: 1px solid var(--bdr);
+                       border-radius: 7px; padding: 12px; overflow-x: auto;
+                       margin-bottom: .6em; }
+    .msg-body pre code { background: none; padding: 0; color: #94a3b8; }
+    .msg-body blockquote {
+      border-left: 3px solid var(--acc); padding-left: 12px;
+      color: var(--muted); font-style: italic; margin: .6em 0;
+    }
+    .msg-body table { border-collapse: collapse; width: 100%; margin-bottom: .6em; }
+    .msg-body th, .msg-body td { border: 1px solid var(--bdr); padding: 6px 10px; }
+    .msg-body th { background: var(--bg3); color: #93bbff; }
+
+    /* ── Sources strip ────────────────────────────────────── */
+    .sources-row {
+      margin-top: 10px; padding-top: 10px;
+      border-top: 1px solid var(--bdr);
+    }
+    .sources-label { font-size: 0.67rem; color: var(--muted); margin-bottom: 5px;
+                     text-transform: uppercase; letter-spacing: .05em; }
+    .sources-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .src-chip {
+      font-size: 0.72rem; padding: 3px 10px; border-radius: 999px;
+      background: rgba(79,128,255,.12); border: 1px solid rgba(79,128,255,.3);
+      color: #93bbff;
+    }
+
+    /* ── Typing dots ──────────────────────────────────────── */
+    .typing-dots { display: flex; gap: 5px; padding: 4px 0; }
+    .typing-dots span {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--grn); animation: bounce 1.3s infinite;
+    }
+    .typing-dots span:nth-child(2) { animation-delay: .18s; }
+    .typing-dots span:nth-child(3) { animation-delay: .36s; }
+    @keyframes bounce { 0%,60%,100% { transform: translateY(0); } 30% { transform: translateY(-6px); } }
+
+    /* ── Cursor ───────────────────────────────────────────── */
+    .cursor { display: inline-block; width: 2px; height: .95em;
+              background: var(--grn); animation: blink .6s step-end infinite;
+              vertical-align: text-bottom; margin-left: 1px; }
+    @keyframes blink { 50% { opacity: 0; } }
+
+    /* ── Error ────────────────────────────────────────────── */
+    .err-msg { color: var(--err); font-size: .84rem; }
+
+    /* ══════════════════════════════════════════════════════
+       INPUT BAR
+    ══════════════════════════════════════════════════════ */
+    #inputBar {
+      padding: 14px 24px;
+      background: var(--bg1); border-top: 1px solid var(--bdr);
+    }
+    .input-row { display: flex; gap: 10px; }
+    textarea#qInput {
+      flex: 1; resize: none; min-height: 48px; max-height: 140px;
+      background: var(--bg3); border: 1px solid var(--bdr); color: var(--txt);
+      border-radius: 9px; padding: 11px 14px; font-size: 0.88rem;
+      font-family: inherit; outline: none; transition: border-color .2s;
+      line-height: 1.5; overflow-y: auto;
+    }
+    textarea#qInput:focus { border-color: var(--acc); }
+    textarea#qInput::placeholder { color: var(--muted); }
+
+    #sendBtn {
+      min-width: 82px; padding: 0 18px; border-radius: 9px;
+      background: var(--acc); color: #fff; border: none;
+      font-size: 0.85rem; font-weight: 600; cursor: pointer;
+      display: flex; align-items: center; gap: 6px;
+      transition: opacity .2s; align-self: flex-end; height: 48px;
+    }
+    #sendBtn:disabled { opacity: .5; cursor: not-allowed; }
+    #sendBtn:not(:disabled):hover { opacity: .88; }
+
+    .input-hint { font-size: 0.7rem; color: var(--muted); margin-top: 6px; }
+
+    /* ══════════════════════════════════════════════════════
+       UPLOAD MODAL
+    ══════════════════════════════════════════════════════ */
+    #overlay {
+      position: fixed; inset: 0; background: rgba(0,0,0,.65);
+      display: none; align-items: center; justify-content: center; z-index: 100;
+    }
+    #overlay.open { display: flex; }
+
+    #modal {
+      background: var(--bg2); border: 1px solid var(--bdr);
+      border-radius: 12px; padding: 24px; width: 420px; max-width: 95vw;
+    }
+    #modal h2 { font-size: .95rem; font-weight: 700; margin-bottom: 16px; }
+
+    #dropZone {
+      border: 2px dashed var(--acc); border-radius: 8px;
+      padding: 30px; text-align: center; cursor: pointer;
+      transition: background .2s; margin-bottom: 14px;
+    }
+    #dropZone:hover, #dropZone.dragover { background: rgba(79,128,255,.08); }
+    #dropZone .dz-icon { font-size: 2rem; color: var(--acc); margin-bottom: 6px; }
+    #dropZone p  { font-size: .82rem; color: var(--txt); }
+    #dropZone .dz-hint { font-size: .72rem; color: var(--muted); margin-top: 3px; }
+
+    .field-label { font-size: .75rem; color: var(--muted); margin-bottom: 5px; display: block; }
+    #bookNameInput { margin-bottom: 14px; }
+
+    .modal-btns { display: flex; gap: 10px; }
+    .btn-cancel {
+      flex: 1; padding: 8px; border-radius: 7px;
+      background: var(--bg3); border: 1px solid var(--bdr);
+      color: var(--muted); font-size: .83rem; cursor: pointer;
+    }
+    .btn-cancel:hover { color: var(--txt); }
+    .btn-upload {
+      flex: 1; padding: 8px; border-radius: 7px;
+      background: var(--acc); border: none; color: #fff;
+      font-size: .83rem; font-weight: 600; cursor: pointer; transition: opacity .2s;
+    }
+    .btn-upload:disabled { opacity: .5; cursor: not-allowed; }
+    .btn-upload:not(:disabled):hover { opacity: .88; }
+
+    #uploadStatus {
+      margin-top: 12px; padding: 10px 12px; border-radius: 7px;
+      font-size: .8rem; display: none;
+    }
+    #uploadStatus.ok  { background: rgba(34,197,94,.12); border: 1px solid rgba(34,197,94,.35); color: #4ade80; }
+    #uploadStatus.err { background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.35); color: var(--err); }
+    #uploadStatus.run { background: rgba(79,128,255,.12); border: 1px solid rgba(79,128,255,.35); color: #93bbff; }
+
+    #selectedFilename {
+      display: none; background: var(--bg3); border: 1px solid var(--bdr);
+      border-radius: 6px; padding: 7px 12px; font-size: .8rem; color: #93bbff;
+      margin-bottom: 12px;
+    }
+  </style>
+</head>
+<body>
+
+<!-- ══ SIDEBAR ══════════════════════════════════════════════════ -->
+<aside id="sidebar">
+  <div class="sidebar-header">
+    <h1><span class="icon">📚</span> Finance RAG</h1>
+    <p>Trading &amp; Strategy Library</p>
+  </div>
+
+  <div class="sidebar-section">
+    <label>Filter by Book</label>
+    <select id="bookFilter">
+      <option value="">All Books</option>
+    </select>
+  </div>
+
+  <div class="sidebar-section" style="border-bottom:none; padding-bottom:4px;">
+    <label>Library <button onclick="refreshBooks()" style="background:none;border:none;color:var(--acc);cursor:pointer;font-size:.7rem;float:right;">↻ Refresh</button></label>
+  </div>
+  <div id="bookList" style="flex:1;overflow-y:auto;padding:4px 10px 8px;">
+    <p class="empty-library">Loading…</p>
+  </div>
+
+  <!-- Chat history -->
+  <div style="border-top:1px solid var(--bdr);padding:8px 10px 4px;">
+    <div style="display:flex;align-items:center;justify-content:space-between;padding:0 2px 4px;">
+      <span style="font-size:.68rem;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.05em;">Saved Chats</span>
+      <button onclick="refreshHistory()" style="background:none;border:none;color:var(--acc);cursor:pointer;font-size:.7rem;">↻</button>
+    </div>
+    <div id="historyList" style="max-height:160px;overflow-y:auto;">
+      <p class="empty-library">No saved chats yet.</p>
+    </div>
+  </div>
+
+  <div class="sidebar-footer">
+    <button class="add-btn" onclick="openModal()">
+      <span>⬆</span> Add Book (PDF)
+    </button>
+  </div>
+</aside>
+
+<!-- ══ MAIN ═════════════════════════════════════════════════════ -->
+<div id="main">
+  <div id="chatHeader">
+    <div>
+      <div class="title">Trading Strategy Assistant</div>
+      <div class="sub">Ask about strategies, setups, risk rules, and market concepts</div>
+    </div>
+    <div style="display:flex;gap:8px;">
+      <button class="icon-btn" id="saveBtn" onclick="saveChat()" title="Save current chat">💾 Save Chat</button>
+      <button class="icon-btn" onclick="clearChat()">Clear Chat</button>
+    </div>
+  </div>
+
+  <div id="messages">
+    <!-- welcome -->
+    <div class="msg assistant" id="welcome">
+      <div class="msg-header">
+        <div class="avatar ai">AI</div>
+        <span class="role-label ai">Trading Assistant</span>
+      </div>
+      <div class="msg-body">
+        <p>Welcome to your <strong>Finance Books RAG</strong>. I can answer questions about trading strategies, technical analysis, price action, and risk management based on your book library.</p>
+        <p><strong>Example questions:</strong></p>
+        <ul>
+          <li>"What are the entry criteria for a trend-following trade?"</li>
+          <li>"How should I determine stop-loss levels?"</li>
+          <li>"What position sizing methods does the book recommend?"</li>
+        </ul>
+        <p style="color:var(--muted);font-size:.8rem;">Add a PDF using the sidebar ↙, then start asking questions.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="inputBar">
+    <div class="input-row">
+      <textarea id="qInput"
+        placeholder="Ask about trading strategies, price action, risk rules…"
+        rows="1"
+        onkeydown="handleKey(event)"
+        oninput="autoGrow(this)"></textarea>
+      <button id="sendBtn" onclick="sendMessage()">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5">
+          <line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>
+        </svg>
+        Send
+      </button>
+    </div>
+    <p class="input-hint">Enter to send &nbsp;·&nbsp; Shift+Enter for new line</p>
+  </div>
+</div>
+
+<!-- ══ UPLOAD MODAL ══════════════════════════════════════════════ -->
+<div id="overlay" onclick="overlayClick(event)">
+  <div id="modal">
+    <h2>📖 Add a Finance Book</h2>
+
+    <div id="dropZone"
+         ondrop="handleDrop(event)"
+         ondragover="handleDragOver(event)"
+         ondragleave="handleDragLeave(event)"
+         onclick="document.getElementById('fileInput').click()">
+      <div class="dz-icon">📄</div>
+      <p>Drop PDF here or click to browse</p>
+      <p class="dz-hint">PDF only · up to 500 MB</p>
+    </div>
+
+    <input type="file" id="fileInput" accept=".pdf" style="display:none" onchange="fileChosen(event)">
+    <div id="selectedFilename"></div>
+
+    <label class="field-label">Book name <span style="color:var(--muted)">(optional — auto-detected)</span></label>
+    <input type="text" id="bookNameInput" placeholder="e.g. Trading Price Action Trends">
+
+    <div class="modal-btns">
+      <button class="btn-cancel" onclick="closeModal()">Cancel</button>
+      <button class="btn-upload" id="uploadBtn" onclick="uploadBook()">Upload &amp; Ingest</button>
+    </div>
+
+    <div id="uploadStatus"></div>
+  </div>
+</div>
+
+<script>
+/* ───── Marked config ────────────────────────────── */
+marked.setOptions({ breaks: true, gfm: true });
+
+/* ───── State ────────────────────────────────────── */
+let busy         = false;
+let chosenFile   = null;
+let pollTimer    = null;
+
+/* ───── Books ────────────────────────────────────── */
+async function refreshBooks() {
+  const res   = await fetch('/api/books');
+  const data  = await res.json();
+  renderBooks(data.books);
+  updateFilter(data.books);
+}
+
+function renderBooks(books) {
+  const el = document.getElementById('bookList');
+  if (!books.length) {
+    el.innerHTML = '<p class="empty-library">No books yet — add a PDF to get started.</p>';
+    return;
+  }
+  el.innerHTML = books.map(b => `
+    <div class="book-row">
+      <div class="book-info">
+        <div class="book-name" title="${esc(b.name)}">${esc(b.name)}</div>
+        <div class="book-meta">${b.chunks} chunks</div>
+      </div>
+      <button class="del-btn" onclick="deleteBook('${esc(b.name)}')" title="Remove">✕</button>
+    </div>
+  `).join('');
+}
+
+function updateFilter(books) {
+  const sel  = document.getElementById('bookFilter');
+  const cur  = sel.value;
+  sel.innerHTML = '<option value="">All Books</option>' +
+    books.map(b => `<option value="${esc(b.name)}" ${b.name===cur?'selected':''}>${esc(b.name)}</option>`).join('');
+}
+
+async function deleteBook(name) {
+  if (!confirm(`Remove "${name}" from the library?`)) return;
+  await fetch(`/api/books/${encodeURIComponent(name)}`, { method: 'DELETE' });
+  refreshBooks();
+}
+
+/* ───── Chat helpers ─────────────────────────────── */
+function autoGrow(el) {
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, 140) + 'px';
+}
+
+function handleKey(e) {
+  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage(); }
+}
+
+function appendMsg(role, bodyHtml) {
+  const c    = document.getElementById('messages');
+  const wrap = document.createElement('div');
+  wrap.className = `msg ${role}`;
+  wrap.innerHTML = `
+    <div class="msg-header">
+      <div class="avatar ${role==='user'?'user':'ai'}">${role==='user'?'You':'AI'}</div>
+      <span class="role-label ${role==='user'?'user':'ai'}">${role==='user'?'You':'Trading Assistant'}</span>
+    </div>
+    <div class="msg-body">${bodyHtml}</div>
+  `;
+  c.appendChild(wrap);
+  c.scrollTop = c.scrollHeight;
+  return wrap;
+}
+
+function appendSources(sources, msgDiv) {
+  if (!sources?.length) return;
+  const seen = new Set();
+  const uniq = sources.filter(s => {
+    const k = `${s.book_name}||${s.page}`;
+    if (seen.has(k)) return false;
+    seen.add(k); return true;
+  });
+  const row = document.createElement('div');
+  row.className = 'sources-row';
+  row.innerHTML = `
+    <div class="sources-label">Sources</div>
+    <div class="sources-chips">
+      ${uniq.map(s => `<span class="src-chip">📖 ${esc(s.book_name)} · p.${s.page}</span>`).join('')}
+    </div>
+  `;
+  msgDiv.querySelector('.msg-body').appendChild(row);
+}
+
+function clearChat() {
+  const c = document.getElementById('messages');
+  c.innerHTML = '';
+  appendMsg('assistant', '<p>Chat cleared. Ask me anything about your trading books!</p>');
+}
+
+/* ───── Send ─────────────────────────────────────── */
+async function sendMessage() {
+  if (busy) return;
+  const input     = document.getElementById('qInput');
+  const query     = input.value.trim();
+  const bookFilter = document.getElementById('bookFilter').value || null;
+  if (!query) return;
+
+  appendMsg('user', esc(query).replace(/\n/g, '<br>'));
+  input.value = '';
+  input.style.height = '48px';
+
+  const aiDiv     = appendMsg('assistant', '<div class="typing-dots"><span></span><span></span><span></span></div>');
+  const bodyEl    = aiDiv.querySelector('.msg-body');
+  const container = document.getElementById('messages');
+
+  busy = true;
+  document.getElementById('sendBtn').disabled = true;
+
+  let markdown     = '';
+  let sourcesData  = null;
+  let textStarted  = false;
+
+  try {
+    const resp   = await fetch('/api/chat', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ query, book_filter: bookFilter }),
+    });
+
+    const reader  = resp.body.getReader();
+    const decoder = new TextDecoder();
+    let buf       = '';
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += decoder.decode(value, { stream: true });
+      const lines = buf.split('\n');
+      buf = lines.pop();
+
+      for (const line of lines) {
+        if (!line.startsWith('data: ')) continue;
+        let evt;
+        try { evt = JSON.parse(line.slice(6)); } catch { continue; }
+
+        if (evt.type === 'sources') {
+          sourcesData = evt.content;
+
+        } else if (evt.type === 'text') {
+          if (!textStarted) {
+            bodyEl.innerHTML = '<span class="text-node"></span><span class="cursor"></span>';
+            textStarted = true;
+          }
+          markdown += evt.content;
+          bodyEl.querySelector('.text-node').innerHTML = marked.parse(markdown);
+          container.scrollTop = container.scrollHeight;
+
+        } else if (evt.type === 'error') {
+          bodyEl.innerHTML = `<p class="err-msg">⚠ ${esc(evt.content)}</p>`;
+
+        } else if (evt.type === 'done') {
+          const cursor = bodyEl.querySelector('.cursor');
+          if (cursor) cursor.remove();
+          if (sourcesData) appendSources(sourcesData, aiDiv);
+          container.scrollTop = container.scrollHeight;
+        }
+      }
+    }
+  } catch (e) {
+    bodyEl.innerHTML = `<p class="err-msg">⚠ Connection error: ${esc(e.message)}</p>`;
+  } finally {
+    busy = false;
+    document.getElementById('sendBtn').disabled = false;
+    container.scrollTop = container.scrollHeight;
+  }
+}
+
+/* ───── Modal ────────────────────────────────────── */
+function openModal()  { document.getElementById('overlay').classList.add('open'); }
+function closeModal() {
+  document.getElementById('overlay').classList.remove('open');
+  document.getElementById('fileInput').value        = '';
+  document.getElementById('bookNameInput').value    = '';
+  document.getElementById('selectedFilename').style.display = 'none';
+  document.getElementById('uploadStatus').style.display    = 'none';
+  document.getElementById('uploadBtn').disabled = false;
+  document.getElementById('uploadBtn').textContent = 'Upload & Ingest';
+  chosenFile = null;
+  if (pollTimer) { clearInterval(pollTimer); pollTimer = null; }
+}
+function overlayClick(e) { if (e.target === document.getElementById('overlay')) closeModal(); }
+
+function handleDragOver(e)  { e.preventDefault(); document.getElementById('dropZone').classList.add('dragover'); }
+function handleDragLeave()  { document.getElementById('dropZone').classList.remove('dragover'); }
+function handleDrop(e)      { e.preventDefault(); handleDragLeave(); setFile(e.dataTransfer.files[0]); }
+function fileChosen(e)      { setFile(e.target.files[0]); }
+
+function setFile(file) {
+  if (!file || !file.name.toLowerCase().endsWith('.pdf')) {
+    alert('Please select a PDF file.'); return;
+  }
+  chosenFile = file;
+  const fn = document.getElementById('selectedFilename');
+  fn.style.display = 'block';
+  fn.textContent   = '📄 ' + file.name;
+  const ni = document.getElementById('bookNameInput');
+  if (!ni.value) {
+    ni.value = file.name.replace(/\.pdf$/i, '').replace(/[_-]/g, ' ')
+                        .replace(/\b\w/g, c => c.toUpperCase());
+  }
+}
+
+async function uploadBook() {
+  if (!chosenFile) { alert('Please select a PDF file first.'); return; }
+
+  const bookName = document.getElementById('bookNameInput').value.trim();
+  const fd       = new FormData();
+  fd.append('file', chosenFile);
+  if (bookName) fd.append('book_name', bookName);
+
+  const btn = document.getElementById('uploadBtn');
+  const sta = document.getElementById('uploadStatus');
+  btn.disabled    = true;
+  btn.textContent = 'Uploading…';
+  sta.style.display = 'block';
+  sta.className     = 'run';
+  sta.textContent   = '⏳ Uploading file…';
+
+  try {
+    const res  = await fetch('/api/ingest', { method: 'POST', body: fd });
+    const data = await res.json();
+
+    if (!res.ok) {
+      sta.className   = 'err';
+      sta.textContent = '❌ ' + data.error;
+      btn.disabled    = false;
+      btn.textContent = 'Upload & Ingest';
+      return;
+    }
+
+    const resolvedName = data.book_name;
+    sta.className   = 'run';
+    sta.textContent = '⏳ Ingesting "' + resolvedName + '" — this takes a few minutes for large books…';
+
+    // Poll status
+    pollTimer = setInterval(async () => {
+      const sr  = await fetch('/api/ingest/status/' + encodeURIComponent(resolvedName));
+      const sd  = await sr.json();
+      if (sd.status === 'done') {
+        clearInterval(pollTimer); pollTimer = null;
+        sta.className   = 'ok';
+        sta.textContent = '✅ ' + sd.message;
+        refreshBooks();
+        setTimeout(closeModal, 2500);
+      } else if (sd.status === 'error') {
+        clearInterval(pollTimer); pollTimer = null;
+        sta.className   = 'err';
+        sta.textContent = '❌ ' + sd.message;
+        btn.disabled    = false;
+        btn.textContent = 'Retry';
+      }
+    }, 4000);
+
+  } catch (e) {
+    sta.className   = 'err';
+    sta.textContent = '❌ ' + e.message;
+    btn.disabled    = false;
+    btn.textContent = 'Upload & Ingest';
+  }
+}
+
+/* ───── Escape helper ────────────────────────────── */
+function esc(s) {
+  return String(s)
+    .replace(/&/g,'&amp;').replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* ───── Chat history ─────────────────────────────── */
+let currentChatId = null;   // track which saved chat is loaded
+
+async function saveChat() {
+  const messages = collectMessages();
+  if (!messages.length) { alert('Nothing to save — start a conversation first.'); return; }
+
+  const btn = document.getElementById('saveBtn');
+  btn.textContent = '💾 Saving…';
+  btn.disabled = true;
+
+  try {
+    const res  = await fetch('/api/chats', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ messages }),
+    });
+    const data = await res.json();
+    if (!res.ok) { alert('Save failed: ' + data.error); return; }
+
+    currentChatId = data.id;
+    btn.textContent = '✅ Saved';
+    refreshHistory();
+    setTimeout(() => { btn.textContent = '💾 Save Chat'; btn.disabled = false; }, 1800);
+  } catch (e) {
+    alert('Save error: ' + e.message);
+    btn.textContent = '💾 Save Chat';
+    btn.disabled = false;
+  }
+}
+
+function collectMessages() {
+  // Walk the rendered DOM to collect {role, content, sources}
+  const msgs = [];
+  document.querySelectorAll('#messages .msg').forEach(el => {
+    if (el.id === 'welcome') return;
+    const role     = el.classList.contains('user') ? 'user' : 'assistant';
+    const bodyEl   = el.querySelector('.msg-body');
+    if (!bodyEl) return;
+
+    // Get plain text content (strip source chips)
+    const clone = bodyEl.cloneNode(true);
+    clone.querySelectorAll('.sources-row').forEach(s => s.remove());
+    const content = clone.innerText.trim();
+    if (!content) return;
+
+    const entry = { role, content };
+
+    // Capture sources for assistant messages
+    if (role === 'assistant') {
+      const chips = [];
+      bodyEl.querySelectorAll('.src-chip').forEach(c => chips.push(c.textContent.trim()));
+      if (chips.length) entry.sources = chips;
+    }
+    msgs.push(entry);
+  });
+  return msgs;
+}
+
+async function refreshHistory() {
+  const res  = await fetch('/api/chats');
+  const data = await res.json();
+  renderHistory(data.chats || []);
+}
+
+function renderHistory(chats) {
+  const el = document.getElementById('historyList');
+  if (!chats.length) {
+    el.innerHTML = '<p class="empty-library">No saved chats yet.</p>';
+    return;
+  }
+  el.innerHTML = chats.map(c => {
+    const date = new Date(c.created_at).toLocaleDateString(undefined, { month:'short', day:'numeric' });
+    const active = c.id === currentChatId ? ' active' : '';
+    return `
+      <div class="history-row${active}" onclick="loadChat('${c.id}')">
+        <div class="history-info">
+          <div class="history-title" title="${esc(c.title)}">${esc(c.title)}</div>
+          <div class="history-meta">${date} · ${c.msg_count} msgs</div>
+        </div>
+        <button class="del-btn" onclick="event.stopPropagation();deleteHistory('${c.id}')" title="Delete">✕</button>
+      </div>
+    `;
+  }).join('');
+}
+
+async function loadChat(id) {
+  const res  = await fetch(`/api/chats/${id}`);
+  const data = await res.json();
+  if (!res.ok) { alert('Could not load chat.'); return; }
+
+  currentChatId = id;
+  const container = document.getElementById('messages');
+  container.innerHTML = '';
+
+  data.messages.forEach(m => {
+    const html = m.role === 'user'
+      ? esc(m.content).replace(/\n/g, '<br>')
+      : marked.parse(m.content);
+
+    const div = appendMsg(m.role, html);
+
+    if (m.role === 'assistant' && m.sources?.length) {
+      const row = document.createElement('div');
+      row.className = 'sources-row';
+      row.innerHTML = `
+        <div class="sources-label">Sources</div>
+        <div class="sources-chips">
+          ${m.sources.map(s => `<span class="src-chip">${esc(s)}</span>`).join('')}
+        </div>`;
+      div.querySelector('.msg-body').appendChild(row);
+    }
+  });
+
+  container.scrollTop = container.scrollHeight;
+  refreshHistory();   // re-render to highlight active
+}
+
+async function deleteHistory(id) {
+  if (!confirm('Delete this saved chat?')) return;
+  await fetch(`/api/chats/${id}`, { method: 'DELETE' });
+  if (currentChatId === id) currentChatId = null;
+  refreshHistory();
+}
+
+/* ───── Init ─────────────────────────────────────── */
+refreshBooks();
+refreshHistory();
+document.getElementById('qInput').focus();
+</script>
+</body>
+</html>
